@@ -48,12 +48,23 @@ func TestSuccessClearsTheComplaint(t *testing.T) {
 	})
 	_ = handler(context.Background(), "cert_obtained", map[string]any{"identifier": "relay.example"})
 
-	report := s.Report()
-	if strings.Contains(report, "failed") {
-		t.Fatalf("a success left the failure standing:\n%s", report)
+	// Report is the WARNING channel: after a success it must be silent. It
+	// used to say "certificate obtained N ago", which the server logged as
+	// "TLS is not being served yet" every minute until a restart.
+	if report := s.Report(); report != "" {
+		t.Fatalf("a success still produces a report, which the server logs as a warning:\n%s", report)
 	}
-	if !strings.Contains(report, "obtained") {
-		t.Fatalf("a success says nothing:\n%s", report)
+	if name, at := s.Obtained(); name != "relay.example" || at.IsZero() {
+		t.Fatalf("Obtained() = %q, %v after a success", name, at)
+	}
+}
+
+// The exact production symptom: a success with no failure before it.
+func TestASuccessAloneIsNotAWarning(t *testing.T) {
+	s := &ACMEStatus{}
+	_ = s.Observe(nil)(context.Background(), "cert_obtained", map[string]any{"identifier": "relay.example"})
+	if report := s.Report(); report != "" {
+		t.Fatalf("a renewal produced a report:\n%s", report)
 	}
 }
 

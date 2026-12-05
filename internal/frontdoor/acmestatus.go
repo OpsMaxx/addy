@@ -75,14 +75,17 @@ func (s *ACMEStatus) Observe(next func(context.Context, string, map[string]any) 
 }
 
 // Report is what an operator is told. Empty when nothing has gone wrong.
+//
+// Empty after a SUCCESS too. It used to return "certificate for X obtained N
+// ago" there, and the server logs any non-empty report as "TLS is not being
+// served yet" once a minute -- so every issuance or renewal started a warning
+// that repeated, with a fresh age each time, until the process restarted. The
+// relay logged it 25,000 times over seventeen days while serving TLS
+// perfectly. Success is Obtained's to say, once.
 func (s *ACMEStatus) Report() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if s.lastObtained != "" && s.lastError == "" {
-		return fmt.Sprintf("certificate for %s obtained %s ago",
-			s.lastObtained, time.Since(s.obtainedAt).Round(time.Second))
-	}
 	if s.lastError == "" {
 		return ""
 	}
@@ -96,4 +99,13 @@ the order worth checking: port 80 unreachable from the internet, DNS not
 pointing here, or the CA refusing -- a 503 saying "Service busy" is the CA's
 problem and clears on its own`,
 		s.attempts, time.Since(s.lastErrorAt).Round(time.Second), s.lastError)
+}
+
+// Obtained names the certificate issuance last produced, and when. The name is
+// empty if nothing has been issued by this process -- a certificate loaded from
+// the cache at startup raises no event.
+func (s *ACMEStatus) Obtained() (name string, at time.Time) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.lastObtained, s.obtainedAt
 }

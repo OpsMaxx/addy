@@ -329,7 +329,19 @@ func Run(ctx context.Context, cfg Config) error {
 				return
 			case <-ticker.C:
 				report := acmeStatus.Report()
-				if report == "" || report == said {
+				if report == "" {
+					// Said once, when a problem that was reported clears.
+					if said != "" {
+						if name, _ := acmeStatus.Obtained(); name != "" {
+							log.Info("TLS is being served again: certificate for " + name + " obtained")
+						} else {
+							log.Info("certificate issuance is no longer failing")
+						}
+						said = ""
+					}
+					continue
+				}
+				if report == said {
 					continue
 				}
 				said = report
