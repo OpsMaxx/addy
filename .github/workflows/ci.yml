@@ -13,8 +13,9 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           # The branding check runs `git grep` and `git ls-files` over the
           # tracked set, so it needs real history rather than a blob-less
           # checkout. fetch-depth 1 is enough: it searches the checked-out
@@ -23,7 +24,7 @@ jobs:
 
       # Read the toolchain from the module itself, so the two can never drift
       # apart -- the same pin the sibling repo uses for its Go sidecar.
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
