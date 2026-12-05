@@ -74,6 +74,22 @@ ADDY_VERSION_ASKED="${ADDY_VERSION:-}"
 ADDY_VERSION="${ADDY_VERSION:-latest}"
 ADDY_VERSION="${ADDY_VERSION#v}"
 
+# `latest` or a version number, and nothing else. The value becomes an image
+# tag, part of a download URL and a line in .env, and it used to reach a sed
+# expression unchecked -- where a `/` broke the edit and GNU sed's `e` flag
+# would have run whatever followed. The operator sets it, so this is not a
+# privilege boundary; it is a typo that should fail here, in words, rather
+# than as a mangled .env three steps later.
+case "$ADDY_VERSION" in
+  latest) ;;
+  *)
+    if ! printf '%s' "$ADDY_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+      echo "addy: ADDY_VERSION must be 'latest' or a version such as 0.1.7, not '$ADDY_VERSION'" >&2
+      exit 1
+    fi
+    ;;
+esac
+
 # THE RELAY RANGE IS THE BINARY'S, and it is not a setting. internal/relay
 # allocates from 61000-65535 -- clear of WireGuard's 51820 and of the
 # 32768-60999 the kernel hands to outbound sockets -- and nothing passes it a
@@ -84,6 +100,25 @@ ADDY_VERSION="${ADDY_VERSION#v}"
 ADDY_TURN_PORT=3478
 ADDY_RELAY_MIN=61000
 ADDY_RELAY_MAX=65535
+
+# Rewrite ADDY_VERSION in .env, portably and atomically.
+#
+# Not `sed -i`: GNU and BSD disagree on its argument (BSD reads the next word
+# as a backup suffix, so on macOS the expression became a file name and the
+# upgrade failed with "invalid command code"). Not an in-place write either:
+# .env holds the relay's secrets, and a crash halfway through must leave the
+# old file, not half of a new one. So: a 0600 temporary file beside it, then a
+# rename, which is atomic on one filesystem.
+set_env_version() {
+  local file="$1" version="$2" tmp
+  tmp="$(umask 077; mktemp "$file.XXXXXX")" || return 1
+  if awk -v v="$version" '/^ADDY_VERSION=/ { print "ADDY_VERSION=" v; next } { print }' "$file" > "$tmp" \
+     && chmod 600 "$tmp" && mv -f "$tmp" "$file"; then
+    return 0
+  fi
+  rm -f "$tmp"
+  return 1
+}
 
 log()  { printf '==> %s\n' "$*"; }
 warn() { printf '==> %s\n' "$*" >&2; }
@@ -518,7 +553,7 @@ upgrade() {
   fi
 
   if [ -n "$ADDY_VERSION_ASKED" ]; then
-    sed -i "s/^ADDY_VERSION=.*/ADDY_VERSION=$ADDY_VERSION/" "$env_file"
+    set_env_version "$env_file" "$ADDY_VERSION"
   else
     ADDY_VERSION="$(sed -n 's/^ADDY_VERSION=//p' "$env_file")"
     ADDY_VERSION="${ADDY_VERSION:-latest}"
